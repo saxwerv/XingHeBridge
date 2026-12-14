@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Requires a paid Apple Developer team with the Push Notifications capability.
+	     A free personal team rejects this entitlement at signing time. -->
+	<key>aps-environment</key>
+	<string>development</string>
+	<!-- Shared with XingheShareExtension. The App Group (and Push Notifications)
+	     must be enabled on the App ID for both targets. If the signing profile
+	     cannot carry App Groups, the extension falls back to its own container
+	     and relay sharing still works after in-extension configuration. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+	<string>group.nz.zheha.poki.33M6VVVWZ5</string>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Both the host app and this extension must be provisioned for the same
+	     App Group. A free personal team cannot enable App Groups; in that case
+	     the extension falls back to its own container and online relay sharing
+	     still works after in-extension relay configuration. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+	<string>group.nz.zheha.poki.33M6VVVWZ5</string>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,67 @@
+name: XingheBridge
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+targets:
+  XingheBridge:
+    type: application
+    platform: iOS
+    sources:
+      - path: XingheBridge
+        excludes:
+          - Info.plist
+      - path: XingheShareCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.xinghebridge
+        INFOPLIST_FILE: XingheBridge/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: XingheBridge.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    dependencies:
+      - target: XingheFileProvider
+        embed: true
+      - target: XingheShareExtension
+        embed: true
+  XingheFileProvider:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: XingheFileProvider
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.xinghebridge.fileprovider
+        INFOPLIST_FILE: XingheFileProvider/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+  XingheShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: XingheShareExtension
+        excludes:
+          - Info.plist
+      - path: XingheShareCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.xinghebridge.share
+        INFOPLIST_FILE: XingheShareExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: XingheShareExtension/XingheShareExtension.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
