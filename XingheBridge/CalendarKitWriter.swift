@@ -211,7 +211,7 @@ final class CalendarKitWriter: ObservableObject {
     // MARK: - 时间解析
 
     /// 兼容 ISO8601 带/不带毫秒、带时区偏移的几种写法。
-    static func parseISO8601(_ text: String) -> Date? {
+    nonisolated static func parseISO8601(_ text: String) -> Date? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return nil }
 
