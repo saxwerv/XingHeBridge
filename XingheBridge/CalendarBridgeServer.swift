@@ -192,6 +192,12 @@ final class CalendarBridgeServer: ObservableObject {
         }
     }
 
+    /// 回前台后调用：先停掉（可能已被系统挂起的）监听，再重新启动。
+    func restart() async {
+        stopAndWait()
+        await startFeature()
+    }
+
     func stopAndWait() async {
         stop()
         for _ in 0..<60 {

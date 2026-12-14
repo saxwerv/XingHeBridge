@@ -373,7 +373,7 @@ final class ModuleManager: ObservableObject {
     ) async {
         guard !isSwitching, !recoveryInFlight else { return }
         guard activeFeature == feature, !featureNeedsBLE(feature) || bleConnected else { return }
-        if isPreciselyRunning(feature) {
+        if isPreciselyRunning(feature) && feature != .calendar {
             if feature == .continuity {
                 if !forceProbe {
                     ContinuityDelivery.shared.retryPendingInBackground()
@@ -382,6 +382,13 @@ final class ModuleManager: ObservableObject {
             } else {
                 return
             }
+        }
+        // calendar：回前台后监听可能被系统挂起，running=true 不代表还能连，强制重启一次
+        if feature == .calendar {
+            await CalendarBridgeServer.shared.restart()
+            state = .running
+            lastError = ""
+            return
         }
         let generation = operationGeneration
         recoveryInFlight = true
