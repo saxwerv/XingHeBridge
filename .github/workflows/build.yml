@@ -21,11 +21,13 @@ jobs:
 
       - name: Build XingheBridge (unsigned)
         id: build
+        continue-on-error: true
         run: |
-          set -euo pipefail
+          set -uo pipefail
           DERIVED_DATA="$RUNNER_TEMP/XingheBridgeDerivedData"
           APP="$DERIVED_DATA/Build/Products/Release-iphoneos/XingheBridge.app"
 
+          set +e
           xcodebuild \
             -project XingheBridge.xcodeproj \
             -scheme XingheBridge \
@@ -40,13 +42,31 @@ jobs:
             CODE_SIGN_ENTITLEMENTS="" \
             DEVELOPMENT_TEAM="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
-            clean build
+            clean build 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$rc" -ne 0 ] || [ ! -d "$APP" ]; then
+            echo "=== xcodebuild errors (first 60 lines) ==="
+            grep -E "error:|fatal error:" "$RUNNER_TEMP/xcodebuild.log" | head -60 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            # 也把这些错误写进 job summary 方便 API 读取
+            {
+              echo "## Build errors"
+              echo '```'
+              grep -E "error:|fatal error:" "$RUNNER_TEMP/xcodebuild.log" | head -60
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY" || true
+            exit 1
+          fi
 
           test -d "$APP"
           echo "app_path=$APP" >> "$GITHUB_OUTPUT"
 
       - name: Package Payload into IPA
         id: package
+        if: steps.build.outcome == 'success'
         run: |
           set -euo pipefail
           APP="${{ steps.build.outputs.app_path }}"
@@ -67,6 +87,7 @@ jobs:
           ls -lh "$IPA"
 
       - name: Upload unsigned IPA artifact
+        if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: XingheBridge-unsigned-ipa
