@@ -167,6 +167,11 @@ final class ModuleManager: ObservableObject {
         XingheBLE.shared.connectedCount > 0
     }
 
+    /// 日程同步走局域网 HTTP，不依赖蓝牙保活，可以不连蓝牙直接开启。
+    private func featureNeedsBLE(_ feature: FeatureModule) -> Bool {
+        feature != .calendar
+    }
+
     var clipboardFeatureActive: Bool {
         activeFeature == .clipboard && isPreciselyRunning(.clipboard)
     }
@@ -232,7 +237,7 @@ final class ModuleManager: ObservableObject {
             lastError = ""
             return
         }
-        guard bleConnected else {
+        guard !featureNeedsBLE(feature) || bleConnected else {
             let message = ModuleError.bluetoothRequired.localizedDescription
             lastError = message
             state = .error(message)
@@ -352,7 +357,7 @@ final class ModuleManager: ObservableObject {
         Stage0Diagnostics.log("modules_foreground active=\(activeFeature?.rawValue ?? "none")")
         ContinuityDelivery.shared.retryPendingInBackground()
         guard let active = activeFeature else { return }
-        guard bleConnected else {
+        guard !featureNeedsBLE(active) || bleConnected else {
             let message = ModuleError.bluetoothRequired.localizedDescription
             lastError = message
             state = .error(message)
@@ -367,7 +372,7 @@ final class ModuleManager: ObservableObject {
         forceProbe: Bool = false
     ) async {
         guard !isSwitching, !recoveryInFlight else { return }
-        guard activeFeature == feature, bleConnected else { return }
+        guard activeFeature == feature, !featureNeedsBLE(feature) || bleConnected else { return }
         if isPreciselyRunning(feature) {
             if feature == .continuity {
                 if !forceProbe {
@@ -387,7 +392,7 @@ final class ModuleManager: ObservableObject {
                 isSwitching = false
             }
         }
-        guard bleConnected else { return }
+        guard !featureNeedsBLE(feature) || bleConnected else { return }
 
         do {
             switch feature {

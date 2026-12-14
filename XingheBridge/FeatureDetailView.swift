@@ -188,11 +188,11 @@ struct FeatureDetailView: View {
         } label: {
             HStack(spacing: 10) {
                 Circle()
-                    .fill(bleConnected ? Color.green : Color.orange)
+                    .fill(bannerDotColor)
                     .frame(width: 9, height: 9)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(bleConnected ? "蓝牙保活 · 已连接" : "蓝牙保活 · 等待连接")
+                    Text(bannerTitle)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.primary)
                     Text(currentFeatureLine)
@@ -208,6 +208,20 @@ struct FeatureDetailView: View {
             .padding(.vertical, 2)
         }
         .buttonStyle(.plain)
+    }
+
+    private var bannerDotColor: Color {
+        if feature == .calendar {
+            return modules.isPreciselyRunning(.calendar) ? Color.green : Color.orange
+        }
+        return bleConnected ? Color.green : Color.orange
+    }
+
+    private var bannerTitle: String {
+        if feature == .calendar {
+            return modules.isPreciselyRunning(.calendar) ? "日程服务 · 运行中" : "日程服务 · 等待开启"
+        }
+        return bleConnected ? "蓝牙保活 · 已连接" : "蓝牙保活 · 等待连接"
     }
 
     private var currentFeatureLine: String {
@@ -422,7 +436,7 @@ struct FeatureDetailView: View {
 
     private var primaryButton: some View {
         Button {
-            if !bleConnected {
+            if !bleConnected && feature != .calendar {
                 showConnect = true
                 return
             }
@@ -461,7 +475,7 @@ struct FeatureDetailView: View {
         if modules.isSwitching || modules.state.isBusy {
             return modules.state.title
         }
-        if !bleConnected {
+        if !bleConnected && feature != .calendar {
             return "去连接华为"
         }
         if isActive {
