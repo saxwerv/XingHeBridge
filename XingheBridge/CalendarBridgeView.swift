@@ -102,36 +102,54 @@ struct CalendarBridgeView: View {
 
     @ViewBuilder
     private var receivedSection: some View {
-        if server.recentEvents.isEmpty {
+        let events: [CalendarReceivedEvent] = server.recentEvents
+        if events.isEmpty {
             Text("还没有收到日程。在华为端发送后，这里会显示写入结果。")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
         } else {
-            ForEach(server.recentEvents, id: \.id) { event in
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: event.ok ? "calendar.badge.checkmark" : "calendar.badge.exclamationmark")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(event.ok ? Color.green : Color.red)
-                        .frame(width: 30, height: 30)
-                        .background((event.ok ? Color.green : Color.red).opacity(0.10))
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(event.title)
-                            .font(.system(size: 13, weight: .semibold))
-                            .lineLimit(1)
-                        Text("\(event.start) → \(event.end)")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
-                        Text(event.message)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(event.ok ? .secondary : .red)
-                            .lineLimit(2)
-                    }
-                    Spacer(minLength: 4)
-                }
-                .padding(.vertical, 2)
+            ForEach(events) { event in
+                CalendarEventRow(event: event)
             }
         }
+    }
+}
+
+/// 单条收到日程的展示行。
+private struct CalendarEventRow: View {
+    let event: CalendarReceivedEvent
+
+    private var tint: Color {
+        event.ok ? Color.green : Color.red
+    }
+
+    private var iconName: String {
+        event.ok ? "calendar.badge.checkmark" : "calendar.badge.exclamationmark"
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: iconName)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 30, height: 30)
+                .background(tint.opacity(0.10))
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(event.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                Text("\(event.start) → \(event.end)")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                Text(event.message)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(event.ok ? Color.secondary : Color.red)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 4)
+        }
+        .padding(.vertical, 2)
     }
 }
