@@ -107,7 +107,7 @@ struct CalendarBridgeView: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
         } else {
-            ForEach(server.recentEvents) { event in
+            ForEach(server.recentEvents, id: \.id) { event in
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: event.ok ? "calendar.badge.checkmark" : "calendar.badge.exclamationmark")
                         .font(.system(size: 15, weight: .semibold))
