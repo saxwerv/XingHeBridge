@@ -79,6 +79,10 @@
 	<string>读取本机照片和相册，供华为手机通过直连浏览与接收照片。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>将接收到的照片保存到本机相册。</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>华为手机发来的日程写入本机日历。</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>华为手机发来的日程写入本机日历。</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

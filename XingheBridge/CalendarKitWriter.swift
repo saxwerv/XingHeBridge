@@ -1,0 +1,192 @@
+import EventKit
+import Foundation
+import os
+
+/// 一条来自华为端、准备写入 iPhone 本机日历的日程。
+struct CalendarEventPayload: Codable {
+    var title: String
+    /// ISO8601 时间戳，例如 "2026-12-15T10:00:00Z"
+    var start: String
+    var end: String
+    var notes: String?
+    var location: String?
+    /// 目标日历名；为空时写到默认日历。
+    var calendarName: String?
+    /// 可选：防重复写入的标识；为空时由服务端生成。
+    var uid: String?
+}
+
+struct CalendarWriteResult {
+    let ok: Bool
+    let message: String
+    /// 写入成功时返回系统分配的事件标识。
+    let eventIdentifier: String?
+}
+
+/// EventKit 写入器。只负责“申请权限 + 把 payload 写进系统日历”，不涉及 HTTP。
+@MainActor
+final class CalendarKitWriter: ObservableObject {
+    static let shared = CalendarKitWriter()
+
+    enum AuthState: Equatable {
+        case notDetermined
+        case denied
+        case limited
+        case authorized
+        case unavailable
+    }
+
+    @Published private(set) var authState: AuthState = .notDetermined
+    @Published private(set) var lastResult: String = ""
+    @Published private(set) var writeCount: Int = 0
+
+    private let store = EKEventStore()
+    private let logger = Logger(
+        subsystem: "com.example.xinghebridge",
+        category: "Calendar"
+    )
+
+    private init() {}
+
+    // MARK: - 权限
+
+    func currentAuthState() -> AuthState {
+        resolveAuthState()
+    }
+
+    private func resolveAuthState() -> AuthState {
+        if #available(iOS 17.0, *) {
+            switch EKEventStore.authorizationStatus(for: .event) {
+            case .notDetermined: return .notDetermined
+            case .denied, .restricted: return .denied
+            case .writeOnly: return .limited
+            case .fullAccess: return .authorized
+            @unknown default: return .unavailable
+            }
+        } else {
+            switch EKEventStore.authorizationStatus(for: .event) {
+            case .notDetermined: return .notDetermined
+            case .denied, .restricted: return .denied
+            case .authorized: return .authorized
+            @unknown default: return .unavailable
+            }
+        }
+    }
+
+    /// 请求写入权限。iOS 17+ 走「仅写权限」，iOS 16 走旧的访问权限。
+    @discardableResult
+    func requestAccess() async -> AuthState {
+        let granted: Bool
+        if #available(iOS 17.0, *) {
+            do {
+                granted = try await store.requestWriteOnlyAccessToEvents()
+            } catch {
+                logger.error("requestWriteOnlyAccessToEvents failed: \(String(describing: error), privacy: .public)")
+                granted = false
+            }
+        } else {
+            granted = await withCheckedContinuation { continuation in
+                store.requestAccess(to: .event) { ok, _ in
+                    continuation.resume(returning: ok)
+                }
+            }
+        }
+        let state = resolveAuthState()
+        authState = state
+        return state
+    }
+
+    // MARK: - 写入
+
+    /// 把一条日程写入系统日历。调用前应确保已授权。
+    func write(_ payload: CalendarEventPayload) async -> CalendarWriteResult {
+        let state = resolveAuthState()
+        authState = state
+        guard state == .authorized || state == .limited else {
+            let message = state == .denied
+                ? "日历权限被拒绝，请到 设置 → 星河桥 → 日历 里允许。"
+                : "尚未获得日历权限，请先在日程页点“允许日历权限”。"
+            lastResult = message
+            return CalendarWriteResult(ok: false, message: message, eventIdentifier: nil)
+        }
+
+        let startDate = CalendarKitWriter.parseISO8601(payload.start)
+        let endDate = CalendarKitWriter.parseISO8601(payload.end)
+        guard let start = startDate else {
+            let message = "schedule 时间格式无效：\(payload.start)"
+            lastResult = message
+            return CalendarWriteResult(ok: false, message: message, eventIdentifier: nil)
+        }
+        let end = endDate ?? start.addingTimeInterval(3600)
+
+        guard let calendar = pickCalendar(name: payload.calendarName) else {
+            let message = "没有可用的可写日历。"
+            lastResult = message
+            return CalendarWriteResult(ok: false, message: message, eventIdentifier: nil)
+        }
+
+        let event = EKEvent(eventStore: store)
+        event.calendar = calendar
+        event.title = payload.title.isEmpty ? "（未命名日程）" : payload.title
+        event.startDate = start
+        event.endDate = max(end, start)
+        if let notes = payload.notes, !notes.isEmpty {
+            event.notes = notes
+        }
+        if let location = payload.location, !location.isEmpty {
+            event.location = location
+        }
+
+        do {
+            try store.save(event, span: .thisEvent, commit: true)
+            writeCount += 1
+            let identifier = event.eventIdentifier
+            lastResult = "已写入「\(calendar.title)」：\(event.title ?? "")"
+            logger.notice("saved event to calendar \(calendar.title, privacy: .public)")
+            return CalendarWriteResult(ok: true, message: lastResult, eventIdentifier: identifier)
+        } catch {
+            let message = "写入日历失败：\(error.localizedDescription)"
+            lastResult = message
+            logger.error("save event failed: \(String(describing: error), privacy: .public)")
+            return CalendarWriteResult(ok: false, message: message, eventIdentifier: nil)
+        }
+    }
+
+    private func pickCalendar(name: String?) -> EKCalendar? {
+        // 优先按名字匹配可写日历
+        if let name = name, !name.isEmpty,
+           let matched = store.calendars(for: .event).first(where: {
+               $0.title == name && $0.allowsContentModifications
+           }) {
+            return matched
+        }
+        // 否则取默认日历
+        if let defaultCalendar = store.defaultCalendarForNewEvents {
+            return defaultCalendar
+        }
+        return store.calendars(for: .event).first(where: { $0.allowsContentModifications })
+    }
+
+    // MARK: - 时间解析
+
+    /// 兼容 ISO8601 带/不带毫秒、带时区偏移的几种写法。
+    static func parseISO8601(_ text: String) -> Date? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return nil }
+
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+        if let date = iso.date(from: trimmed) { return date }
+
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = iso.date(from: trimmed) { return date }
+
+        // 无时区后缀：按本机时区理解
+        let local = DateFormatter()
+        local.locale = Locale(identifier: "en_US_POSIX")
+        local.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        local.timeZone = TimeZone.current
+        if let date = local.date(from: trimmed) { return date }
+        return nil
+    }
+}

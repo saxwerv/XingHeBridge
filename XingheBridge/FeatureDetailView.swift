@@ -241,6 +241,10 @@ struct FeatureDetailView: View {
             guideStep(1, "iPhone 开启图库", "开启“分布式图库”，允许照片访问；18080 只会在该功能开启时监听。")
             guideStep(2, "华为进入图库页", "BLELive → 分布式图库 → 点“扫码连接图库”，扫 iPhone 的图库二维码（18080）；也可手动填 IP、18080、Token。")
             guideStep(3, "浏览与保存", "在华为看相册、时刻、搜索和预览；可以把照片保存到华为，也可以从华为相册上传到 iPhone。")
+        case .calendar:
+            guideStep(1, "iPhone 开启日程", "开启“日程同步”，允许日历写入权限；18084 只会在该功能开启时监听。")
+            guideStep(2, "华为连局域网地址", "两台手机连同一 WiFi，华为端填 http://<iPhone-IP>:18084 或扫日程二维码。")
+            guideStep(3, "发送日程写入", "华为端 POST /v1/calendar/event，iPhone 用 EventKit 写进本机日历。")
         case .agent:
             guideStep(1, "配置 relay", "在“设备与连接”里填写 relay 地址、Token、Device ID 和华为 Device ID。")
             guideStep(2, "开启 Siri 指令", "控制中心开启后，星河桥才会允许 App Intent 向华为发命令。")
@@ -363,7 +367,7 @@ struct FeatureDetailView: View {
         switch feature {
         case .files: return .files
         case .continuity: return .continuity
-        case .clipboard, .gallery, .agent: return nil
+        case .clipboard, .gallery, .calendar, .agent: return nil
         }
     }
 
@@ -482,6 +486,8 @@ struct FeatureDetailView: View {
             filesContent
         case .gallery:
             galleryContent
+        case .calendar:
+            CalendarBridgeView()
         case .agent:
             agentContent
         }
@@ -843,6 +849,9 @@ struct FeatureDetailView: View {
         case .gallery:
             Text("华为看不到相册：确认 18080 已监听、照片权限为完全访问、两端在同一网络。")
             Text("只显示部分照片：到 iOS 设置 → 星河桥 → 照片改为“完全访问”。")
+        case .calendar:
+            Text("华为连不上 18084：确认星河桥前台、同一 WiFi/热点、端口 18084，且日程功能已开启。")
+            Text("日程没写进去：确认日历权限已允许；iOS 17+ 用仅写权限即可，iOS 16 需完全访问。")
         case .agent:
             Text("Siri 没反应：确认控制中心已开启 Siri 指令、relay 配置完整、华为 BLELive 前台在线。")
             Text("华为只振动不弹通知：这台设备可能没有系统通知权限，应用内提示和振动仍是有效反馈。")

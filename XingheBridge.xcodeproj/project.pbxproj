@@ -19,6 +19,9 @@
 		AA0000000000000000000027 /* PushRegistration.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000017 /* PushRegistration.swift */; };
 		AA0000000000000000000028 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000019 /* Assets.xcassets */; };
 		AA0000000000000000000051 /* GalleryServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000050 /* GalleryServer.swift */; };
+		AA0000000000000000000101 /* CalendarKitWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000100 /* CalendarKitWriter.swift */; };
+		AA0000000000000000000103 /* CalendarBridgeServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000102 /* CalendarBridgeServer.swift */; };
+		AA0000000000000000000105 /* CalendarBridgeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000104 /* CalendarBridgeView.swift */; };
 		AA0000000000000000000053 /* GalleryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000052 /* GalleryView.swift */; };
 		AA0000000000000000000061 /* FileBridgeServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000060 /* FileBridgeServer.swift */; };
 		AA0000000000000000000063 /* FileBridgeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000062 /* FileBridgeView.swift */; };
@@ -95,6 +98,9 @@
 		AA0000000000000000000019 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AA000000000000000000001A /* XingheBridge.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = XingheBridge.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA0000000000000000000050 /* GalleryServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalleryServer.swift; sourceTree = "<group>"; };
+		AA0000000000000000000100 /* CalendarKitWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarKitWriter.swift; sourceTree = "<group>"; };
+		AA0000000000000000000102 /* CalendarBridgeServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarBridgeServer.swift; sourceTree = "<group>"; };
+		AA0000000000000000000104 /* CalendarBridgeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarBridgeView.swift; sourceTree = "<group>"; };
 		AA0000000000000000000052 /* GalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalleryView.swift; sourceTree = "<group>"; };
 		AA0000000000000000000060 /* FileBridgeServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileBridgeServer.swift; sourceTree = "<group>"; };
 		AA0000000000000000000062 /* FileBridgeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileBridgeView.swift; sourceTree = "<group>"; };
@@ -184,6 +190,9 @@
 				AA0000000000000000000017 /* PushRegistration.swift */,
 				AA0000000000000000000050 /* GalleryServer.swift */,
 				AA0000000000000000000052 /* GalleryView.swift */,
+				AA0000000000000000000100 /* CalendarKitWriter.swift */,
+				AA0000000000000000000102 /* CalendarBridgeServer.swift */,
+				AA0000000000000000000104 /* CalendarBridgeView.swift */,
 				AA0000000000000000000060 /* FileBridgeServer.swift */,
 				AA0000000000000000000062 /* FileBridgeView.swift */,
 				AA0000000000000000000064 /* InboxRouter.swift */,
@@ -372,6 +381,9 @@
 				AA0000000000000000000027 /* PushRegistration.swift in Sources */,
 				AA0000000000000000000051 /* GalleryServer.swift in Sources */,
 				AA0000000000000000000053 /* GalleryView.swift in Sources */,
+				AA0000000000000000000101 /* CalendarKitWriter.swift in Sources */,
+				AA0000000000000000000103 /* CalendarBridgeServer.swift in Sources */,
+				AA0000000000000000000105 /* CalendarBridgeView.swift in Sources */,
 				AA0000000000000000000061 /* FileBridgeServer.swift in Sources */,
 				AA0000000000000000000063 /* FileBridgeView.swift in Sources */,
 				AA0000000000000000000065 /* InboxRouter.swift in Sources */,

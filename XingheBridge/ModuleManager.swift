@@ -8,6 +8,7 @@ enum FeatureModule: String, CaseIterable, Identifiable, Hashable {
     case continuity
     case files
     case gallery
+    case calendar
     case agent
 
     var id: String { rawValue }
@@ -18,6 +19,7 @@ enum FeatureModule: String, CaseIterable, Identifiable, Hashable {
         case .continuity: return "跨设备接续"
         case .files: return "分布式文管"
         case .gallery: return "分布式图库"
+        case .calendar: return "日程同步"
         case .agent: return "Siri 指令"
         }
     }
@@ -28,6 +30,7 @@ enum FeatureModule: String, CaseIterable, Identifiable, Hashable {
         case .continuity: return "分享一次，华为接着打开"
         case .files: return "浏览、预览、上传与下载"
         case .gallery: return "在华为浏览 iPhone 相册"
+        case .calendar: return "华为发日程，iPhone 写入日历"
         case .agent: return "让华为响铃、导航、写剪贴板"
         }
     }
@@ -38,6 +41,7 @@ enum FeatureModule: String, CaseIterable, Identifiable, Hashable {
         case .continuity: return "arrow.triangle.branch"
         case .files: return "folder.badge.gearshape"
         case .gallery: return "photo.on.rectangle.angled"
+        case .calendar: return "calendar.badge.plus"
         case .agent: return "waveform"
         }
     }
@@ -48,6 +52,7 @@ enum FeatureModule: String, CaseIterable, Identifiable, Hashable {
         case .clipboard: return "18082"
         case .files: return "18083"
         case .gallery: return "18080"
+        case .calendar: return "18084"
         case .agent: return nil
         }
     }
@@ -184,6 +189,8 @@ final class ModuleManager: ObservableObject {
         case .gallery:
             return GalleryServer.shared.running
                 && GalleryServer.shared.port == 18080
+        case .calendar:
+            return CalendarBridgeServer.shared.running
         case .agent:
             return activeFeature == .agent && state.isRunning
         }
@@ -205,6 +212,7 @@ final class ModuleManager: ObservableObject {
         ClipboardSync.shared.stop()
         FileBridgeServer.shared.stop()
         GalleryServer.shared.stop()
+        CalendarBridgeServer.shared.stop()
         logger.notice("modules prepared: keepalive only")
     }
 
@@ -431,6 +439,13 @@ final class ModuleManager: ObservableObject {
                         GalleryServer.shared.status
                     )
                 }
+            case .calendar:
+                let ok = await CalendarBridgeServer.shared.startFeature()
+                guard ok else {
+                    throw ModuleError.serviceUnavailable(
+                        CalendarBridgeServer.shared.status
+                    )
+                }
             case .agent:
                 return
             }
@@ -498,6 +513,17 @@ final class ModuleManager: ObservableObject {
                 )
             }
 
+        case .calendar:
+            let ok = await CalendarBridgeServer.shared.startFeature()
+            guard ok else {
+                throw ModuleError.serviceUnavailable(CalendarBridgeServer.shared.status)
+            }
+            guard CalendarBridgeServer.shared.running else {
+                throw ModuleError.serviceUnavailable(
+                    "日程服务启动失败：\(CalendarBridgeServer.shared.status)"
+                )
+            }
+
         case .agent:
             guard AppSettings.shared.isConfigured else {
                 throw ModuleError.notConfigured(
@@ -528,6 +554,9 @@ final class ModuleManager: ObservableObject {
 
         case .gallery:
             await GalleryServer.shared.stopAndWait()
+
+        case .calendar:
+            await CalendarBridgeServer.shared.stopAndWait()
 
         case .agent:
             AgentFeatureFlag.setEnabled(false)

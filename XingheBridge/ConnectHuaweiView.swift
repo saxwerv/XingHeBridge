@@ -7,6 +7,7 @@ enum XingheConnectFeature: String, CaseIterable, Identifiable, Hashable {
     case clipboard
     case gallery
     case files
+    case calendar
 
     var id: String { rawValue }
 
@@ -16,6 +17,7 @@ enum XingheConnectFeature: String, CaseIterable, Identifiable, Hashable {
         case .clipboard: return "剪贴板"
         case .gallery: return "图库"
         case .files: return "文管"
+        case .calendar: return "日程"
         }
     }
 
@@ -25,6 +27,7 @@ enum XingheConnectFeature: String, CaseIterable, Identifiable, Hashable {
         case .clipboard: return FileBridgeServer.clipboardPort
         case .gallery: return GalleryServer.shared.port
         case .files: return FileBridgeServer.filesPort
+        case .calendar: return CalendarBridgeServer.port
         }
     }
 
@@ -34,12 +37,13 @@ enum XingheConnectFeature: String, CaseIterable, Identifiable, Hashable {
         case .clipboard: return "doc.on.clipboard"
         case .gallery: return "photo.on.rectangle.angled"
         case .files: return "folder.badge.gearshape"
+        case .calendar: return "calendar.badge.plus"
         }
     }
 
     /// Only iPhone-hosted features have a meaningful iPhone QR. Continuity and
     /// clipboard are hosted by Huawei on 18081/18082 and use the BLE endpoint.
-    static let displayed: [XingheConnectFeature] = [.gallery, .files]
+    static let displayed: [XingheConnectFeature] = [.gallery, .files, .calendar]
 }
 
 enum XingheConnectQR {
