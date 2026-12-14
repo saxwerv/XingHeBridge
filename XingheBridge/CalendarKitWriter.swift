@@ -50,11 +50,11 @@ final class CalendarKitWriter: ObservableObject {
 
     // MARK: - 权限
 
-    func currentAuthState() -> AuthState {
-        resolveAuthState()
+    nonisolated func currentAuthState() -> AuthState {
+        CalendarKitWriter.resolveAuthState()
     }
 
-    private func resolveAuthState() -> AuthState {
+    nonisolated private static func resolveAuthState() -> AuthState {
         if #available(iOS 17.0, *) {
             switch EKEventStore.authorizationStatus(for: .event) {
             case .notDetermined: return .notDetermined
@@ -91,7 +91,7 @@ final class CalendarKitWriter: ObservableObject {
                 }
             }
         }
-        let state = resolveAuthState()
+        let state = CalendarKitWriter.resolveAuthState()
         authState = state
         return state
     }
@@ -100,7 +100,7 @@ final class CalendarKitWriter: ObservableObject {
 
     /// 把一条日程写入系统日历。调用前应确保已授权。
     func write(_ payload: CalendarEventPayload) async -> CalendarWriteResult {
-        let state = resolveAuthState()
+        let state = CalendarKitWriter.resolveAuthState()
         authState = state
         guard state == .authorized || state == .limited else {
             let message = state == .denied

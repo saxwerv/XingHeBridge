@@ -35,7 +35,6 @@ private enum CalendarServerError: LocalizedError {
 /// - `GET  /v1/calendar/auth`        查询日历权限状态
 ///
 /// 所有响应都是 JSON，格式 `{ok, message, ...}`；写入成功返回 200，权限/参数错误返回 4xx。
-@MainActor
 final class CalendarBridgeServer: ObservableObject {
     static let shared = CalendarBridgeServer()
 
@@ -103,14 +102,18 @@ final class CalendarBridgeServer: ObservableObject {
             params.includePeerToPeer = true
 
             let newListener = try NWListener(using: params, on: nwPort)
-            portReleased = false
+            setState {
+                self.portReleased = false
+            }
             newListener.stateUpdateHandler = { [weak self] state in
-                guard let self else { return }
+                guard let self = self else { return }
                 switch state {
                 case .ready:
-                    self.lock.lock(); self.starting = false; self.lock.unlock()
+                    self.lock.lock()
+                    self.starting = false
+                    self.lock.unlock()
                     let ip = self.currentIPAddress()
-                    Task { @MainActor in
+                    self.setState {
                         self.running = true
                         self.portReleased = false
                         self.localIP = ip
@@ -119,17 +122,22 @@ final class CalendarBridgeServer: ObservableObject {
                     self.startIPLoop()
                     self.logger.notice("calendar listen port=\(Int(Self.port)) ip=\(ip, privacy: .public)")
                 case .failed(let error):
-                    self.lock.lock(); self.starting = false; self.listener = nil; self.lock.unlock()
+                    self.lock.lock()
+                    self.starting = false
+                    self.listener = nil
+                    self.lock.unlock()
                     self.stopIPLoop()
-                    Task { @MainActor in
+                    self.setState {
                         self.running = false
                         self.portReleased = true
                         self.status = "服务异常：\(error.localizedDescription)"
                     }
                 case .cancelled:
-                    self.lock.lock(); self.starting = false; self.lock.unlock()
+                    self.lock.lock()
+                    self.starting = false
+                    self.lock.unlock()
                     self.stopIPLoop()
-                    Task { @MainActor in
+                    self.setState {
                         self.running = false
                         self.portReleased = true
                     }
@@ -144,12 +152,18 @@ final class CalendarBridgeServer: ObservableObject {
             lock.lock()
             listener = newListener
             lock.unlock()
+
             newListener.start(queue: queue)
-            localIP = currentIPAddress()
+            let ip = currentIPAddress()
+            setState { self.localIP = ip }
         } catch {
-            lock.lock(); starting = false; lock.unlock()
-            setStatus("启动失败：\(error.localizedDescription)")
-            portReleased = true
+            lock.lock()
+            starting = false
+            lock.unlock()
+            setState {
+                self.status = "启动失败：\(error.localizedDescription)"
+                self.portReleased = true
+            }
         }
     }
 
@@ -162,14 +176,20 @@ final class CalendarBridgeServer: ObservableObject {
         connections.removeAll()
         lock.unlock()
 
-        portReleased = false
+        setState {
+            self.portReleased = false
+        }
         current?.newConnectionHandler = nil
         current?.cancel()
         for connection in open { connection.cancel() }
         stopIPLoop()
-        running = false
-        status = "已停止"
-        if current == nil { portReleased = true }
+        setState {
+            self.running = false
+            self.status = "已停止"
+            if current == nil {
+                self.portReleased = true
+            }
+        }
     }
 
     func stopAndWait() async {
@@ -187,9 +207,18 @@ final class CalendarBridgeServer: ObservableObject {
         lock.lock()
         connections[ObjectIdentifier(connection)] = connection
         lock.unlock()
+
+        connection.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .failed, .cancelled:
+                self?.remove(connection)
+            default:
+                break
+            }
+        }
         connection.start(queue: queue)
         Task { [weak self] in
-            guard let self else { return }
+            guard let self = self else { return }
             await self.serve(connection)
         }
     }
@@ -226,7 +255,6 @@ final class CalendarBridgeServer: ObservableObject {
             return
         }
 
-        // 读取剩余 body（按 Content-Length）
         if let contentLength = Int(request.headers["content-length"] ?? ""),
            contentLength > request.body.count, contentLength <= maxBodyBytes {
             if let more = try? await readBody(connection, initial: request.body, total: contentLength) {
@@ -235,7 +263,7 @@ final class CalendarBridgeServer: ObservableObject {
         }
 
         if request.method == "POST" && request.route == "/v1/calendar/event" {
-            await handleEvent(request, connection: connection).self
+            await handleEvent(request, connection: connection)
         } else {
             await respond(request, connection: connection)
         }
@@ -262,9 +290,13 @@ final class CalendarBridgeServer: ObservableObject {
                 message: result.message,
                 receivedAt: Date()
             )
-            recentEvents.insert(record, at: 0)
-            if recentEvents.count > 20 { recentEvents.removeLast(recentEvents.count - 20) }
-            lastRequest = "POST /v1/calendar/event -> \(result.ok ? "200" : "500")"
+            setState {
+                self.recentEvents.insert(record, at: 0)
+                if self.recentEvents.count > 20 {
+                    self.recentEvents.removeLast(self.recentEvents.count - 20)
+                }
+                self.lastRequest = "POST /v1/calendar/event -> \(result.ok ? "200" : "500")"
+            }
 
             if result.ok {
                 await sendJSON(connection, code: 200, object: [
@@ -280,7 +312,7 @@ final class CalendarBridgeServer: ObservableObject {
             }
         } catch {
             let message = "解析日程 JSON 失败：\(error.localizedDescription)"
-            lastRequest = "POST /v1/calendar/event -> 400"
+            setState { self.lastRequest = "POST /v1/calendar/event -> 400" }
             await sendJSON(connection, code: 400, object: [
                 "ok": false,
                 "error": message,
@@ -305,7 +337,7 @@ final class CalendarBridgeServer: ObservableObject {
         default:
             await sendJSON(connection, code: 404, object: ["ok": false, "error": "not found"])
         }
-        lastRequest = "\(request.method) \(request.route)"
+        setState { self.lastRequest = "\(request.method) \(request.route)" }
     }
 
     // MARK: - HTTP 解析 / 发送
@@ -318,7 +350,7 @@ final class CalendarBridgeServer: ObservableObject {
 
     private func receiveHead(_ connection: NWConnection, buffer: Data, continuation: CheckedContinuation<Data, Error>) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, isComplete, error in
-            guard let self else {
+            guard let self = self else {
                 continuation.resume(throwing: CalendarServerError.server("released"))
                 return
             }
@@ -353,8 +385,6 @@ final class CalendarBridgeServer: ObservableObject {
                         continuation.resume(throwing: error)
                     } else if let data, !data.isEmpty {
                         continuation.resume(returning: data)
-                    } else if isComplete {
-                        continuation.resume(returning: Data())
                     } else {
                         continuation.resume(returning: Data())
                     }
@@ -466,9 +496,23 @@ final class CalendarBridgeServer: ObservableObject {
 
     private func finish(_ connection: NWConnection) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let gate = DispatchSemaphore(value: 1)
+            var resumed = false
+            let tryResume: () -> Void = {
+                gate.wait()
+                let first = !resumed
+                resumed = true
+                gate.signal()
+                if first {
+                    continuation.resume()
+                }
+            }
             connection.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in
-                continuation.resume()
+                tryResume()
             })
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+                tryResume()
+            }
         }
     }
 
@@ -479,9 +523,9 @@ final class CalendarBridgeServer: ObservableObject {
         ipTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
-                guard let self, self.running else { return }
+                guard let self = self, self.running else { return }
                 let ip = self.currentIPAddress()
-                Task { @MainActor in
+                self.setState {
                     if self.localIP != ip { self.localIP = ip }
                 }
             }
@@ -523,8 +567,16 @@ final class CalendarBridgeServer: ObservableObject {
         return wifiCandidate ?? firstCandidate ?? "-"
     }
 
+    private func setState(_ work: @escaping () -> Void) {
+        if Thread.isMainThread {
+            work()
+        } else {
+            DispatchQueue.main.async(execute: work)
+        }
+    }
+
     private func setStatus(_ text: String) {
-        status = text
+        setState { self.status = text }
     }
 
     private static func reason(_ code: Int) -> String {
@@ -538,7 +590,7 @@ final class CalendarBridgeServer: ObservableObject {
         }
     }
 
-    private static func authStateText(_ state: CalendarKitWriter.AuthState) -> String {
+    static func authStateText(_ state: CalendarKitWriter.AuthState) -> String {
         switch state {
         case .authorized: return "authorized"
         case .limited: return "limited"
