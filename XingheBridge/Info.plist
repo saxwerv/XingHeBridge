@@ -82,7 +82,7 @@
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
 	<string>华为手机发来的日程写入本机日历。</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>华为手机发来的日程写入本机日历。</string>
+	<string>读写本机日历：华为手机发来的日程写入本机日历，也可在华为手机查看本机日程。</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

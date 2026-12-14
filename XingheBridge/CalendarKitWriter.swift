@@ -73,15 +73,17 @@ final class CalendarKitWriter: ObservableObject {
         }
     }
 
-    /// 请求写入权限。iOS 17+ 走「仅写权限」，iOS 16 走旧的访问权限。
+    /// 请求日历访问权限。
+    /// 因为需要「读取」本机日历（近场拉取），这里申请完全访问：
+    /// iOS 17+ 用 requestFullAccessToEvents；iOS 16 用旧的 requestAccess(to: .event)。
     @discardableResult
     func requestAccess() async -> AuthState {
         let granted: Bool
         if #available(iOS 17.0, *) {
             do {
-                granted = try await store.requestWriteOnlyAccessToEvents()
+                granted = try await store.requestFullAccessToEvents()
             } catch {
-                logger.error("requestWriteOnlyAccessToEvents failed: \(String(describing: error), privacy: .public)")
+                logger.error("requestFullAccessToEvents failed: \(String(describing: error), privacy: .public)")
                 granted = false
             }
         } else {
@@ -167,6 +169,45 @@ final class CalendarKitWriter: ObservableObject {
         return store.calendars(for: .event).first(where: { $0.allowsContentModifications })
     }
 
+    // MARK: - 读取
+
+    /// 读取本机日历在 [from, to] 区间内的日程。
+    /// 需要完全访问权限（iOS 17+: requestFullAccessToEvents）。
+    func readEvents(from: Date, to: Date) async -> CalendarReadResult {
+        let state = CalendarKitWriter.resolveAuthState()
+        authState = state
+        guard state == .authorized else {
+            let message = state == .limited
+                ? "当前是仅写权限，读取需要完全访问权限。请到 设置 → 星河桥 → 日历 里改为完全访问。"
+                : "尚未获得日历读取权限，请先在日程页点“允许日历权限”。"
+            return CalendarReadResult(ok: false, message: message, events: [])
+        }
+
+        let predicate = store.predicateForEvents(withStart: from, end: to, calendars: nil)
+        let raw = store.events(matching: predicate)
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+
+        var items: [CalendarReadItem] = []
+        for ev in raw {
+            let startDate = ev.startDate ?? from
+            let endDate = ev.endDate ?? startDate
+            items.append(CalendarReadItem(
+                uid: ev.eventIdentifier ?? "",
+                title: ev.title ?? "(无标题)",
+                start: iso.string(from: startDate),
+                end: iso.string(from: endDate),
+                location: ev.location ?? "",
+                notes: ev.notes ?? "",
+                calendar: ev.calendar?.title ?? ""
+            ))
+        }
+        items.sort { $0.start < $1.start }
+
+        // 转换成本地时间显示用（保留 ISO 给网络传输）
+        return CalendarReadResult(ok: true, message: "读取到 \(items.count) 条日程", events: items)
+    }
+
     // MARK: - 时间解析
 
     /// 兼容 ISO8601 带/不带毫秒、带时区偏移的几种写法。
@@ -189,4 +230,22 @@ final class CalendarKitWriter: ObservableObject {
         if let date = local.date(from: trimmed) { return date }
         return nil
     }
+}
+
+
+/// 一条从本机日历读出的日程（网络传输用）。
+struct CalendarReadItem: Codable {
+    let uid: String
+    let title: String
+    let start: String
+    let end: String
+    let location: String
+    let notes: String
+    let calendar: String
+}
+
+struct CalendarReadResult {
+    let ok: Bool
+    let message: String
+    let events: [CalendarReadItem]
 }

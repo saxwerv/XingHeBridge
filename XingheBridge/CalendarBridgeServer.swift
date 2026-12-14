@@ -326,6 +326,51 @@ final class CalendarBridgeServer: ObservableObject {
         }
     }
 
+    /// 读取本机日历在时间范围内的日程。
+    /// Query: from=<ISO8601> & to=<ISO8601>（不传则默认今天 00:00 到 23:59:59）
+    private func handleRead(_ request: CalendarHTTPRequest, connection: NWConnection) async {
+        let from = CalendarKitWriter.parseISO8601(request.query["from"] ?? "")
+            ?? CalendarBridgeServer.dayStart(Date())
+        let to = CalendarKitWriter.parseISO8601(request.query["to"] ?? "")
+            ?? CalendarBridgeServer.dayEnd(Date())
+        let result = await CalendarKitWriter.shared.readEvents(from: from, to: to)
+        setState { self.lastRequest = "GET /v1/calendar/events -> \(result.ok ? "200" : "500")" }
+        if result.ok {
+            let items = result.events.map { ev -> [String: String] in
+                [
+                    "uid": ev.uid,
+                    "title": ev.title,
+                    "start": ev.start,
+                    "end": ev.end,
+                    "location": ev.location,
+                    "notes": ev.notes,
+                    "calendar": ev.calendar,
+                ]
+            }
+            await sendJSON(connection, code: 200, object: [
+                "ok": true,
+                "message": result.message,
+                "events": items,
+            ])
+        } else {
+            await sendJSON(connection, code: 500, object: [
+                "ok": false,
+                "message": result.message,
+            ])
+        }
+    }
+
+    private static func dayStart(_ now: Date) -> Date {
+        let cal = Calendar.current
+        return cal.startOfDay(for: now)
+    }
+
+    private static func dayEnd(_ now: Date) -> Date {
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: now)
+        return cal.date(byAdding: .day, value: 1, to: start) ?? now
+    }
+
     private func respond(_ request: CalendarHTTPRequest, connection: NWConnection) async {
         switch request.route {
         case "/v1/calendar/ping":
@@ -340,6 +385,8 @@ final class CalendarBridgeServer: ObservableObject {
                 "ok": true,
                 "authState": CalendarBridgeServer.authStateText(state),
             ])
+        case "/v1/calendar/events":
+            await handleRead(request, connection: connection)
         default:
             await sendJSON(connection, code: 404, object: ["ok": false, "error": "not found"])
         }
