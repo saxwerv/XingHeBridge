@@ -68,6 +68,19 @@ final class CalendarBridgeServer: ObservableObject {
     private var connections: [ObjectIdentifier: NWConnection] = [:]
     private var ipTask: Task<Void, Never>?
     private var starting = false
+    /// 心跳恢复的防重入标记（lock 保护；调用方是 bleQueue 非主线程）。
+    private var heartbeatRecovering = false
+    /// "日程功能是否被用户开启"的持久标记（lock 保护）。
+    /// 与 running 不同：挂起/被系统冻结时 running 可能为 true 也可能被重置，
+    /// 但"用户开着这个功能"不变。心跳恢复只看它——开着就去恢复监听。
+    private(set) var featureEnabled = false
+
+    /// 用户停用/切换功能时由 ModuleManager 调用，标记此功能已关闭。
+    func disableFeature() {
+        lock.lock()
+        featureEnabled = false
+        lock.unlock()
+    }
 
     private init() {}
 
@@ -84,11 +97,18 @@ final class CalendarBridgeServer: ObservableObject {
         }
         await start()
         for _ in 0..<50 {
-            if running { return true }
+            if running {
+                lock.lock(); featureEnabled = true; lock.unlock()
+                return true
+            }
             if status.hasPrefix("启动失败") || status.hasPrefix("服务异常") { break }
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
-        return running
+        let ok = running
+        if ok {
+            lock.lock(); featureEnabled = true; lock.unlock()
+        }
+        return ok
     }
 
     func start() async {
@@ -204,6 +224,39 @@ final class CalendarBridgeServer: ObservableObject {
     func restart() async {
         await stopAndWait()
         await startFeature()
+    }
+
+    /// BLE 心跳唤醒（后台）时调用：立刻重拉 18084 监听。
+    /// 与 restart() 区别：用 NSLock 自己防重入（调用方是 bleQueue 的非主线程，不能碰
+    /// ModuleManager 的 @MainActor 状态）；不用 stopAndWait 的长等待，改用短等待，
+    /// 保证在后台唤醒的短窗口内能尽早把监听拉起来。
+    func heartbeatRecover() async {
+        lock.lock()
+        if heartbeatRecovering {
+            lock.unlock()
+            return
+        }
+        heartbeatRecovering = true
+        lock.unlock()
+        defer {
+            lock.lock()
+            heartbeatRecovering = false
+            lock.unlock()
+        }
+        await stopAndWaitShort()
+        // 直接 start()（不调 startFeature）：心跳路径在后台非主线程上跑，
+        // startFeature 里的 requestAccess 是 @MainActor 的，会 hop 到主线程而
+        // 可能拿不到调度。权限已在前台开功能时授权过，这里只需把监听拉起来。
+        await start()
+    }
+
+    /// 心跳路径用的短等待版本：端口释放最多等 ~0.4s（后台窗口有限，长等会白耗）。
+    private func stopAndWaitShort() async {
+        stop()
+        for _ in 0..<10 {
+            if portReleased { return }
+            try? await Task.sleep(nanoseconds: 40_000_000)
+        }
     }
 
     func stopAndWait() async {

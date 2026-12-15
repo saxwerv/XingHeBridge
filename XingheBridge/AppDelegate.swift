@@ -38,6 +38,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             }
         }
         bluetooth.onHeartbeat = {
+            // 日程 18084 的后台恢复走"不走主线程"的 detached 任务：后台被唤醒时
+            // 主线程队列可能拿不到调度，等 MainActor 会把恢复拖到超时（华为侧
+            // 表现为 operation timeout）。这里直接让心跳（bleQueue）唤起恢复。
+            // 先判断当前功能是不是日程：featureEnabled 是非隔离状态，无需主线程。
+            if CalendarBridgeServer.shared.featureEnabled {
+                Task.detached(priority: .userInitiated) {
+                    await CalendarBridgeServer.shared.heartbeatRecover()
+                }
+            }
             Task { @MainActor in
                 ModuleManager.shared.handleBLEHeartbeat()
             }

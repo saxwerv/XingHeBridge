@@ -137,9 +137,6 @@ final class ModuleManager: ObservableObject {
     private var recoveryInFlight = false
     private var lastProbedEndpoint = ""
     private var endpointProbeTask: Task<Void, Never>?
-    /// 日程 18084 心跳重启的防重入标记：一次 restart 未完成时跳过后续心跳，
-    /// 避免多个并发 restart 叠加（下一次心跳会再试）。
-    private var calendarRecoverInFlight = false
     private var settingsObserver: NSObjectProtocol?
 
     private let logger = Logger(
@@ -221,6 +218,7 @@ final class ModuleManager: ObservableObject {
         FileBridgeServer.shared.stop()
         GalleryServer.shared.stop()
         CalendarBridgeServer.shared.stop()
+        CalendarBridgeServer.shared.disableFeature()
         logger.notice("modules prepared: keepalive only")
     }
 
@@ -348,35 +346,10 @@ final class ModuleManager: ObservableObject {
             ClipboardSync.shared.pollFromBLEKeepalive()
         }
         guard let active = activeFeature, active != .continuity else { return }
-        // 日程（18084）是"前台 HTTP 服务"：系统挂起后内存状态 running 不可信
-        // （监听其实已冻结）。方案二：每次 BLE 心跳（1.5s）都唤醒后重启一次监听，
-        // 靠高频重试让 18084 在"被唤醒的瞬间"始终可服务；不再依赖 beginBackgroundTask
-        // 续命（反复续会被 iOS 惩罚杀进程）。
-        if active == .calendar {
-            recoverCalendarFromHeartbeat()
-            return
-        }
+        // 日程（18084）的后台恢复由 AppDelegate.onHeartbeat 在 bleQueue 上直接
+        // 起 detached 任务完成（不走主线程）。这里不再重复处理，避免两套恢复叠加。
+        if active == .calendar { return }
         Task { await recoverActiveFeature(active) }
-    }
-
-    /// 心跳唤醒 → 重新拉起 18084 监听。防重入：上一次重启没完就跳过本次心跳，
-    /// 由下一次心跳再试（1.5s 后），不会堆叠多个并发 restart。
-    private func recoverCalendarFromHeartbeat() {
-        guard !calendarRecoverInFlight else { return }
-        calendarRecoverInFlight = true
-        Task { [weak self] in
-            await CalendarBridgeServer.shared.restart()
-            await MainActor.run {
-                guard let self else { return }
-                self.calendarRecoverInFlight = false
-                if CalendarBridgeServer.shared.running {
-                    self.state = .running
-                    self.lastError = ""
-                } else {
-                    self.lastError = CalendarBridgeServer.shared.status
-                }
-            }
-        }
     }
 
     func appDidEnterBackground() {
@@ -599,6 +572,7 @@ final class ModuleManager: ObservableObject {
             await GalleryServer.shared.stopAndWait()
 
         case .calendar:
+            CalendarBridgeServer.shared.disableFeature()
             await CalendarBridgeServer.shared.stopAndWait()
 
         case .agent:
