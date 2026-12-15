@@ -15,8 +15,12 @@ import os
 //   byte 14..15 : alarmMinutesBefore u16 LE (0xFFFF=无提醒)
 //   byte 16...  : title UTF-8 (1..120 bytes)
 //
-// 处理流程：解析 -> 按 requestId 幂等 -> CalendarKitWriter 写 EventKit
-//          -> 先回 0x31 ACK，再回 0x20 calendar.result。
+// 处理流程：
+//   didReceiveWrite(0x40) -> 解析 -> 按 requestId 幂等
+//   -> 先回 0x31 ACK（4 秒等确认用），再调 CalendarKitWriter 写 EventKit
+//   -> 回 0x20 {"type":"calendar.result",...}。
+//
+// 幂等：同一 requestId 已成功写入过，重发只补 ACK + result，不重复建条目。
 
 /// 一帧解析后的结果。
 struct ParsedCalendarCommand {
@@ -83,7 +87,7 @@ final class CalendarBleCommandHandler: ObservableObject {
 
     private init() {}
 
-    /// 收到一帧 0x40 后调用。
+    /// 挂在 XingheBLE.onCalendarCommand 上；收到一帧 0x40 后调用。
     func handle(_ data: Data) async {
         guard let cmd = parseCalendarCommand(data) else {
             logger.notice("calendar frame parse failed bytes=\(data.count)")
@@ -123,7 +127,8 @@ final class CalendarBleCommandHandler: ObservableObject {
 
         let result = await CalendarKitWriter.shared.write(payload)
         let ok = result.ok
-        let detail = String(result.message.prefix(30))
+        // detail 截到 100 字符：0x20 帧上限 180 字节，JSON 外层约占 70 字节。
+        let detail = String(result.message.prefix(100))
         lastDetail = detail
         if ok {
             remember(requestId: cmd.requestId, detail: detail)

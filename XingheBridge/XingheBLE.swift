@@ -17,6 +17,8 @@ final class XingheBLE: NSObject, ObservableObject, CBPeripheralManagerDelegate {
     var onHeartbeat: (() -> Void)?
     var onClipboardSyncRequest: ((UInt32, Date) -> Void)?
     var onHuaweiContentPush: ((String, String, String, String) -> Void)?
+    /// 收到华为 0x40 日程命令帧（17~137 字节）时回调，交给 CalendarBleCommandHandler。
+    var onCalendarCommand: ((Data) -> Void)?
 
     private let serviceID = CBUUID(string: "7F1B3400-C7DA-40FF-83DC-8D72E32F8870")
     private let inviteID = CBUUID(string: "7F1B3401-C7DA-40FF-83DC-8D72E32F8870")
@@ -161,6 +163,37 @@ final class XingheBLE: NSObject, ObservableObject, CBPeripheralManagerDelegate {
         }
     }
 
+    /// 华为日程命令 0x31 ACK：5 字节 = [0x31] + requestId(u32 LE)。
+    /// 与 HarmonyOS BleLinkService.handleContentAck 的重组方式严格一致。
+    func notifyCalendarAck(requestId: UInt32) {
+        guard let peripheral = manager, let characteristic = inviteCharacteristic else {
+            logger.notice("calendar ack skipped: peripheral not ready")
+            return
+        }
+        var frame = Data([0x31])
+        frame.append(contentsOf: withUnsafeBytes(of: requestId.littleEndian) { Data($0) })
+        let sent = peripheral.updateValue(
+            frame,
+            for: characteristic,
+            onSubscribedCentrals: nil
+        )
+        logger.notice("calendar ack request=\(requestId) sent=\(sent)")
+    }
+
+    /// 日程写入结果走现有 0x20 控制帧（notifyControlEvent 自动加 0x20 前缀）。
+    /// JSON 格式与 HarmonyOS CalendarResultFeed.ingestControlFrame 对齐。
+    func notifyCalendarResult(requestId: UInt32, ok: Bool, detail: String) {
+        let status = ok ? "success" : "failed"
+        // detail 可能含引号/换行，做最小 JSON 转义，避免破坏帧。
+        let safe = detail
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+        let json = "{\"type\":\"calendar.result\",\"requestId\":\(requestId),\"status\":\"\(status)\",\"detail\":\"\(safe)\"}"
+        notifyControlEvent(json)
+    }
+
     private func flushPendingClipboardFrame(_ peripheral: CBPeripheralManager) {
         guard let characteristic = inviteCharacteristic else { return }
         if let control = pendingControlFrame,
@@ -275,6 +308,12 @@ final class XingheBLE: NSObject, ObservableObject, CBPeripheralManagerDelegate {
             }
             if data.count > 1, data.first == 0x30 {
                 handleContentPush(Data(data.dropFirst()))
+                continue
+            }
+            // 0x40：华为日程命令帧（17~137 字节）。必须在 count==5 守卫之前
+            // 拦截，否则会被当成非法帧丢弃——这正是此前日程一直未调通的根因。
+            if data.count >= 17, data.first == 0x40 {
+                onCalendarCommand?(data)
                 continue
             }
             guard data.count == 5 else { continue }

@@ -70,6 +70,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 appState: state
             )
         }
+        // 华为日程命令（0x40）：CoreBluetooth 写入会把后台进程唤醒执行此回调。
+        // 不依赖 18084 HTTP 服务开关，保证后台也能写入 EventKit。
+        bluetooth.onCalendarCommand = { frame in
+            Task { @MainActor in
+                await CalendarBleCommandHandler.shared.handle(frame)
+            }
+        }
         bluetooth.start()
         Task {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
