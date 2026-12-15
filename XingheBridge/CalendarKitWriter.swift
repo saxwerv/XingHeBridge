@@ -166,6 +166,90 @@ final class CalendarKitWriter: ObservableObject {
         }
     }
 
+    // MARK: - 修改 / 删除
+
+    /// 按 uid 修改一条已存在的日程。uid 是读取时回传的 eventIdentifier。
+    /// 注意：eventIdentifier 由系统分配，同一条日程在被重建前保持稳定；
+    /// 若已被删除或跨设备同步导致失效，event(withIdentifier:) 返回 nil。
+    func update(uid: String, _ payload: CalendarEventPayload) async -> CalendarWriteResult {
+        let state = CalendarKitWriter.resolveAuthState()
+        authState = state
+        guard state == .authorized || state == .limited else {
+            let message = "尚未获得日历权限，请先在日程页点“允许日历权限”。"
+            lastResult = message
+            return CalendarWriteResult(ok: false, message: message, eventIdentifier: nil)
+        }
+        guard let event = store.event(withIdentifier: uid) else {
+            let message = "找不到要修改的日程（uid 可能已失效，请重新拉取）"
+            lastResult = message
+            return CalendarWriteResult(ok: false, message: message, eventIdentifier: nil)
+        }
+        // 时间：给了才改；end 缺失时按 start + 1h
+        if let start = CalendarKitWriter.parseISO8601(payload.start) {
+            event.startDate = start
+            if let end = CalendarKitWriter.parseISO8601(payload.end) {
+                event.endDate = max(end, start)
+            } else {
+                event.endDate = start.addingTimeInterval(3600)
+            }
+        }
+        if !payload.title.isEmpty { event.title = payload.title }
+        // 备注 / 地点：传了就覆盖（空串表示清空）
+        if let notes = payload.notes { event.notes = notes.isEmpty ? nil : notes }
+        if let location = payload.location { event.location = location.isEmpty ? nil : location }
+        // 提醒：>0 设置；0 表示清空
+        if let minutes = payload.reminderMinutes, minutes > 0 {
+            event.alarms = [EKAlarm(relativeOffset: -Double(minutes * 60))]
+        } else {
+            event.alarms = nil
+        }
+        // 重复：有规则设置；无规则清空
+        if let rule = CalendarKitWriter.recurrenceRule(for: payload.recurrence) {
+            event.recurrenceRules = [rule]
+        } else {
+            event.recurrenceRules = nil
+        }
+        do {
+            try store.save(event, span: .thisEvent, commit: true)
+            lastResult = "已修改日程：\(event.title ?? "")"
+            logger.notice("updated event \(uid, privacy: .public)")
+            return CalendarWriteResult(ok: true, message: lastResult, eventIdentifier: event.eventIdentifier)
+        } catch {
+            let message = "修改日程失败：\(error.localizedDescription)"
+            lastResult = message
+            logger.error("update event failed: \(String(describing: error), privacy: .public)")
+            return CalendarWriteResult(ok: false, message: message, eventIdentifier: nil)
+        }
+    }
+
+    /// 按 uid 删除一条日程。
+    func delete(uid: String) async -> CalendarWriteResult {
+        let state = CalendarKitWriter.resolveAuthState()
+        authState = state
+        guard state == .authorized || state == .limited else {
+            let message = "尚未获得日历权限，请先在日程页点“允许日历权限”。"
+            lastResult = message
+            return CalendarWriteResult(ok: false, message: message, eventIdentifier: nil)
+        }
+        guard let event = store.event(withIdentifier: uid) else {
+            let message = "找不到要删除的日程（uid 可能已失效，请重新拉取）"
+            lastResult = message
+            return CalendarWriteResult(ok: false, message: message, eventIdentifier: nil)
+        }
+        let title = event.title ?? ""
+        do {
+            try store.remove(event, span: .thisEvent, commit: true)
+            lastResult = "已删除日程：\(title)"
+            logger.notice("deleted event \(uid, privacy: .public)")
+            return CalendarWriteResult(ok: true, message: lastResult, eventIdentifier: nil)
+        } catch {
+            let message = "删除日程失败：\(error.localizedDescription)"
+            lastResult = message
+            logger.error("delete event failed: \(String(describing: error), privacy: .public)")
+            return CalendarWriteResult(ok: false, message: message, eventIdentifier: nil)
+        }
+    }
+
     /// 把华为端传来的重复枚举转成 EKRecurrenceRule。biweekly 用 weekly + interval 2。
     nonisolated private static func recurrenceRule(for raw: String?) -> EKRecurrenceRule? {
         guard let raw = raw?.lowercased(), !raw.isEmpty else { return nil }
