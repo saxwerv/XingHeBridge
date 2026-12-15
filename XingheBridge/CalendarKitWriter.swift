@@ -169,18 +169,19 @@ final class CalendarKitWriter: ObservableObject {
     /// 把华为端传来的重复枚举转成 EKRecurrenceRule。biweekly 用 weekly + interval 2。
     nonisolated private static func recurrenceRule(for raw: String?) -> EKRecurrenceRule? {
         guard let raw = raw?.lowercased(), !raw.isEmpty else { return nil }
-        // 便利初始化器：按频率 + interval 重复；具体星期几沿用起始日期那天。
+        // 便利初始化器：按频率 + interval 重复，end: nil 表示无限重复；
+        // 具体星期几沿用起始日期那天。
         switch raw {
         case "daily":
-            return EKRecurrenceRule(recurrenceWith: .daily, interval: 1)
+            return EKRecurrenceRule(recurrenceWith: .daily, interval: 1, end: nil)
         case "weekly":
-            return EKRecurrenceRule(recurrenceWith: .weekly, interval: 1)
+            return EKRecurrenceRule(recurrenceWith: .weekly, interval: 1, end: nil)
         case "biweekly":
-            return EKRecurrenceRule(recurrenceWith: .weekly, interval: 2)
+            return EKRecurrenceRule(recurrenceWith: .weekly, interval: 2, end: nil)
         case "monthly":
-            return EKRecurrenceRule(recurrenceWith: .monthly, interval: 1)
+            return EKRecurrenceRule(recurrenceWith: .monthly, interval: 1, end: nil)
         case "yearly":
-            return EKRecurrenceRule(recurrenceWith: .yearly, interval: 1)
+            return EKRecurrenceRule(recurrenceWith: .yearly, interval: 1, end: nil)
         default:
             return nil
         }

@@ -336,7 +336,7 @@ final class CalendarBridgeServer: ObservableObject {
         let result = await CalendarKitWriter.shared.readEvents(from: from, to: to)
         setState { self.lastRequest = "GET /v1/calendar/events -> \(result.ok ? "200" : "500")" }
         if result.ok {
-            let items = result.events.map { ev -> [String: String] in
+            let items = result.events.map { ev -> [String: Any] in
                 [
                     "uid": ev.uid,
                     "title": ev.title,
