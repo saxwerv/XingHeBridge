@@ -353,3 +353,6 @@ node D:\IOSHarmonyLink\work\app\scripts\check-ios-sources.mjs
 它检查 Swift 括号/字符串闭合、Xcode target 是否包含全部源码、Info.plist 注册项和
 验收文档关键内容。**真正编译必须在 macOS Xcode 完成。**
 
+
+
+<!-- ci-trigger-20261215-modify-delete -->
