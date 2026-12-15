@@ -345,6 +345,8 @@ final class CalendarBridgeServer: ObservableObject {
                     "location": ev.location,
                     "notes": ev.notes,
                     "calendar": ev.calendar,
+                    "reminderMinutes": ev.reminderMinutes,
+                    "recurrence": ev.recurrence,
                 ]
             }
             await sendJSON(connection, code: 200, object: [

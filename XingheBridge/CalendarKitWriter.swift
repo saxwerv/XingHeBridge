@@ -14,6 +14,10 @@ struct CalendarEventPayload: Codable {
     var calendarName: String?
     /// 可选：防重复写入的标识；为空时由服务端生成。
     var uid: String?
+    /// 提前多少分钟提醒；nil 或 0 表示不提醒。对应 event.alarms。
+    var reminderMinutes: Int?
+    /// 重复规则英文枚举：daily/weekly/biweekly/monthly/yearly；nil 表示不重复。
+    var recurrence: String?
 }
 
 struct CalendarWriteResult {
@@ -138,6 +142,14 @@ final class CalendarKitWriter: ObservableObject {
         if let location = payload.location, !location.isEmpty {
             event.location = location
         }
+        // 提前提醒：EKAlarm(relativeOffset:) 用负秒数表示“开始前 N 秒”
+        if let minutes = payload.reminderMinutes, minutes > 0 {
+            event.alarms = [EKAlarm(relativeOffset: -Double(minutes * 60))]
+        }
+        // 重复规则
+        if let rule = CalendarKitWriter.recurrenceRule(for: payload.recurrence) {
+            event.recurrenceRules = [rule]
+        }
 
         do {
             try store.save(event, span: .thisEvent, commit: true)
@@ -151,6 +163,26 @@ final class CalendarKitWriter: ObservableObject {
             lastResult = message
             logger.error("save event failed: \(String(describing: error), privacy: .public)")
             return CalendarWriteResult(ok: false, message: message, eventIdentifier: nil)
+        }
+    }
+
+    /// 把华为端传来的重复枚举转成 EKRecurrenceRule。biweekly 用 weekly + interval 2。
+    nonisolated private static func recurrenceRule(for raw: String?) -> EKRecurrenceRule? {
+        guard let raw = raw?.lowercased(), !raw.isEmpty else { return nil }
+        // 便利初始化器：按频率 + interval 重复；具体星期几沿用起始日期那天。
+        switch raw {
+        case "daily":
+            return EKRecurrenceRule(recurrenceWith: .daily, interval: 1)
+        case "weekly":
+            return EKRecurrenceRule(recurrenceWith: .weekly, interval: 1)
+        case "biweekly":
+            return EKRecurrenceRule(recurrenceWith: .weekly, interval: 2)
+        case "monthly":
+            return EKRecurrenceRule(recurrenceWith: .monthly, interval: 1)
+        case "yearly":
+            return EKRecurrenceRule(recurrenceWith: .yearly, interval: 1)
+        default:
+            return nil
         }
     }
 
@@ -192,6 +224,16 @@ final class CalendarKitWriter: ObservableObject {
         for ev in raw {
             let startDate = ev.startDate ?? from
             let endDate = ev.endDate ?? startDate
+            // 提前提醒：取第一个相对偏移 alarm，负秒数换算成“提前多少分钟”
+            var reminderMinutes = 0
+            if let offset = ev.alarms?.first?.relativeOffset, offset < 0 {
+                reminderMinutes = Int(-offset / 60.0)
+            }
+            // 重复规则：按 frequency + interval 反推枚举
+            let recurrence = CalendarKitWriter.recurrenceCode(
+                frequency: ev.recurrenceRules?.first?.frequency,
+                interval: ev.recurrenceRules?.first?.interval ?? 1
+            )
             items.append(CalendarReadItem(
                 uid: ev.eventIdentifier ?? "",
                 title: ev.title ?? "(无标题)",
@@ -199,13 +241,33 @@ final class CalendarKitWriter: ObservableObject {
                 end: iso.string(from: endDate),
                 location: ev.location ?? "",
                 notes: ev.notes ?? "",
-                calendar: ev.calendar?.title ?? ""
+                calendar: ev.calendar?.title ?? "",
+                reminderMinutes: reminderMinutes,
+                recurrence: recurrence
             ))
         }
         items.sort { $0.start < $1.start }
 
         // 转换成本地时间显示用（保留 ISO 给网络传输）
         return CalendarReadResult(ok: true, message: "读取到 \(items.count) 条日程", events: items)
+    }
+
+    /// EKRecurrenceFrequency + interval 反推成华为端约定的英文枚举。
+    nonisolated private static func recurrenceCode(frequency: EKRecurrenceFrequency?,
+                                                   interval: Int) -> String {
+        guard let frequency = frequency else { return "" }
+        switch frequency {
+        case .daily:
+            return "daily"
+        case .weekly:
+            return interval == 2 ? "biweekly" : "weekly"
+        case .monthly:
+            return "monthly"
+        case .yearly:
+            return "yearly"
+        @unknown default:
+            return ""
+        }
     }
 
     // MARK: - 时间解析
@@ -242,6 +304,8 @@ struct CalendarReadItem: Codable {
     let location: String
     let notes: String
     let calendar: String
+    let reminderMinutes: Int
+    let recurrence: String
 }
 
 struct CalendarReadResult {
