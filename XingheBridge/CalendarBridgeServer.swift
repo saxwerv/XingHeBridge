@@ -15,6 +15,11 @@ private struct CalendarHTTPRequest {
     var body: Data
 }
 
+/// 删除请求只需要一个 uid。
+private struct CalendarDeleteRequest: Codable {
+    let uid: String
+}
+
 private enum CalendarServerError: LocalizedError {
     case badRequest(String)
     case server(String)
@@ -30,9 +35,12 @@ private enum CalendarServerError: LocalizedError {
 /// 本地 HTTP 服务：监听 18084，接收华为端 POST 的日程并用 EventKit 写入系统日历。
 ///
 /// 路由：
-/// - `GET  /v1/calendar/ping`        健康检查
-/// - `POST /v1/calendar/event`       写入一条日程（JSON，见 CalendarEventPayload）
-/// - `GET  /v1/calendar/auth`        查询日历权限状态
+/// - `GET  /v1/calendar/ping`             健康检查
+/// - `POST /v1/calendar/event`            写入一条日程（JSON，见 CalendarEventPayload）
+/// - `POST /v1/calendar/event/update`     按 uid 修改日程（body 需带 uid）
+/// - `POST /v1/calendar/event/delete`     按 uid 删除日程（body: { uid }）
+/// - `GET  /v1/calendar/events`           读取时间范围内的日程
+/// - `GET  /v1/calendar/auth`             查询日历权限状态
 ///
 /// 所有响应都是 JSON，格式 `{ok, message, ...}`；写入成功返回 200，权限/参数错误返回 4xx。
 final class CalendarBridgeServer: ObservableObject {
@@ -270,6 +278,10 @@ final class CalendarBridgeServer: ObservableObject {
 
         if request.method == "POST" && request.route == "/v1/calendar/event" {
             await handleEvent(request, connection: connection)
+        } else if request.method == "POST" && request.route == "/v1/calendar/event/update" {
+            await handleUpdate(request, connection: connection)
+        } else if request.method == "POST" && request.route == "/v1/calendar/event/delete" {
+            await handleDelete(request, connection: connection)
         } else {
             await respond(request, connection: connection)
         }
@@ -323,6 +335,54 @@ final class CalendarBridgeServer: ObservableObject {
                 "ok": false,
                 "error": message,
             ])
+        }
+    }
+
+    /// 按 uid 修改一条日程。body 是 CalendarEventPayload（必须带 uid）。
+    private func handleUpdate(_ request: CalendarHTTPRequest, connection: NWConnection) async {
+        do {
+            let payload = try JSONDecoder().decode(CalendarEventPayload.self, from: request.body)
+            guard let uid = payload.uid, !uid.isEmpty else {
+                await sendJSON(connection, code: 400, object: ["ok": false, "error": "missing uid"])
+                return
+            }
+            let result = await CalendarKitWriter.shared.update(uid: uid, payload)
+            setState { self.lastRequest = "POST /v1/calendar/event/update -> \(result.ok ? "200" : "500")" }
+            if result.ok {
+                await sendJSON(connection, code: 200, object: [
+                    "ok": true,
+                    "message": result.message,
+                    "eventIdentifier": result.eventIdentifier ?? uid,
+                ])
+            } else {
+                await sendJSON(connection, code: 404, object: ["ok": false, "message": result.message])
+            }
+        } catch {
+            let message = "解析修改请求失败：\(error.localizedDescription)"
+            setState { self.lastRequest = "POST /v1/calendar/event/update -> 400" }
+            await sendJSON(connection, code: 400, object: ["ok": false, "error": message])
+        }
+    }
+
+    /// 按 uid 删除一条日程。body 是 { uid }。
+    private func handleDelete(_ request: CalendarHTTPRequest, connection: NWConnection) async {
+        do {
+            let body = try JSONDecoder().decode(CalendarDeleteRequest.self, from: request.body)
+            guard !body.uid.isEmpty else {
+                await sendJSON(connection, code: 400, object: ["ok": false, "error": "missing uid"])
+                return
+            }
+            let result = await CalendarKitWriter.shared.delete(uid: body.uid)
+            setState { self.lastRequest = "POST /v1/calendar/event/delete -> \(result.ok ? "200" : "500")" }
+            if result.ok {
+                await sendJSON(connection, code: 200, object: ["ok": true, "message": result.message])
+            } else {
+                await sendJSON(connection, code: 404, object: ["ok": false, "message": result.message])
+            }
+        } catch {
+            let message = "解析删除请求失败：\(error.localizedDescription)"
+            setState { self.lastRequest = "POST /v1/calendar/event/delete -> 400" }
+            await sendJSON(connection, code: 400, object: ["ok": false, "error": message])
         }
     }
 
