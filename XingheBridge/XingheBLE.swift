@@ -163,6 +163,23 @@ final class XingheBLE: NSObject, ObservableObject, CBPeripheralManagerDelegate {
         }
     }
 
+    /// 心跳 0x04 ACK：5 字节 = [0x04] + seq(u32 LE)。
+    /// 华为 BleLinkService 每 1.5s 发 0x02 心跳并等 0x04 回执，6s 收不到就判链路
+    /// 失效并断开重连（repairStaleLink）。此前 iOS 从未回过 0x04，导致华为侧周期性
+    /// "蓝牙链路无响应"掉线。这里原样回传心跳的 seq。
+    func notifyHeartbeatAck(seq: UInt32) {
+        guard let peripheral = manager, let characteristic = inviteCharacteristic else {
+            return
+        }
+        var frame = Data([0x04])
+        frame.append(contentsOf: withUnsafeBytes(of: seq.littleEndian) { Data($0) })
+        _ = peripheral.updateValue(
+            frame,
+            for: characteristic,
+            onSubscribedCentrals: nil
+        )
+    }
+
     /// 华为日程命令 0x31 ACK：5 字节 = [0x31] + requestId(u32 LE)。
     /// 与 HarmonyOS BleLinkService.handleContentAck 的重组方式严格一致。
     func notifyCalendarAck(requestId: UInt32) {
@@ -319,11 +336,14 @@ final class XingheBLE: NSObject, ObservableObject, CBPeripheralManagerDelegate {
             guard data.count == 5 else { continue }
             let bytes = [UInt8](data)
 
-            // 0x02：心跳帧。唯一作用是让系统把进程唤醒执行一次回调，
-            // 从而让随后的 HTTP 请求有窗口被处理。不触发通知。
+            // 0x02：心跳帧。唤醒进程并回 0x04 ACK；华为靠 0x04 续命，6s 收不到
+            // 会判定链路失效并断开重连（所以必须回）。
             if bytes[0] == 2 {
                 heartbeatCount += 1
                 lastHeartbeatAt = Date()
+                let seq = UInt32(bytes[1]) | (UInt32(bytes[2]) << 8) |
+                    (UInt32(bytes[3]) << 16) | (UInt32(bytes[4]) << 24)
+                notifyHeartbeatAck(seq: seq)
                 if heartbeatCount == 1 || heartbeatCount % 20 == 0 {
                     logger.notice("[XHBR] heartbeat count=\(self.heartbeatCount)")
                 }
