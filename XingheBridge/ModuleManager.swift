@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import UIKit
 import os
 
 /// 星河桥的功能模块。蓝牙保活不属于这里：它是所有模块的前置底座。
@@ -137,6 +138,9 @@ final class ModuleManager: ObservableObject {
     private var recoveryInFlight = false
     private var lastProbedEndpoint = ""
     private var endpointProbeTask: Task<Void, Never>?
+    /// 日程 18084 的"后台续命"任务：BLE 心跳唤醒后申请一段后台执行时间，
+    /// 让监听保持可服务状态。参照 ClipboardSync 的 beginBackgroundTask 用法。
+    private var calendarBackgroundTask: UIBackgroundTaskIdentifier = .invalid
     private var settingsObserver: NSObjectProtocol?
 
     private let logger = Logger(
@@ -345,7 +349,58 @@ final class ModuleManager: ObservableObject {
             ClipboardSync.shared.pollFromBLEKeepalive()
         }
         guard let active = activeFeature, active != .continuity else { return }
+        // 日程（18084）是"前台 HTTP 服务"：BLE 心跳是让它保持可服务的关键。
+        // 心跳一响就续一段后台执行时间；监听还活着就不动它（不再每次 restart，
+        // 避免请求撞进 stop/start 窗口而连不上）；真挂了才重新拉起。
+        if active == .calendar {
+            ensureCalendarServingInBackground()
+            return
+        }
         Task { await recoverActiveFeature(active) }
+    }
+
+    /// BLE 心跳唤醒后调用：给 18084 续后台执行时间；监听不在就跑一次 startFeature。
+    /// 幂等：监听正常时只续命、不重启端口。
+    private func ensureCalendarServingInBackground() {
+        beginCalendarBackgroundTaskIfNeeded()
+        if CalendarBridgeServer.shared.running {
+            return
+        }
+        Task { [weak self] in
+            let ok = await CalendarBridgeServer.shared.startFeature()
+            await MainActor.run {
+                if ok {
+                    self?.state = .running
+                    self?.lastError = ""
+                } else {
+                    self?.lastError = CalendarBridgeServer.shared.status
+                }
+            }
+        }
+    }
+
+    /// 续一段后台执行时间（作用域内有效，系统到期会自动结束）。
+    private func beginCalendarBackgroundTaskIfNeeded() {
+        let app = UIApplication.shared
+        guard app.applicationState != .active else { return }
+        if calendarBackgroundTask != .invalid { return }
+        // 用 var 先声明再赋值（参照 ClipboardSync 的写法），避免 let 自引用编译错误。
+        var task: UIBackgroundTaskIdentifier = .invalid
+        task = app.beginBackgroundTask(withName: "CalendarServeBackground") { [weak self] in
+            app.endBackgroundTask(task)
+            Task { @MainActor [weak self] in
+                if let self, self.calendarBackgroundTask == task {
+                    self.calendarBackgroundTask = .invalid
+                }
+            }
+        }
+        calendarBackgroundTask = task
+    }
+
+    private func endCalendarBackgroundTask() {
+        guard calendarBackgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(calendarBackgroundTask)
+        calendarBackgroundTask = .invalid
     }
 
     func appDidEnterBackground() {
@@ -355,6 +410,8 @@ final class ModuleManager: ObservableObject {
 
     func appWillEnterForeground() {
         Stage0Diagnostics.log("modules_foreground active=\(activeFeature?.rawValue ?? "none")")
+        // 回前台后不再需要后台续命，释放掉之前申请的后台任务。
+        endCalendarBackgroundTask()
         ContinuityDelivery.shared.retryPendingInBackground()
         guard let active = activeFeature else { return }
         guard !featureNeedsBLE(active) || bleConnected else {
